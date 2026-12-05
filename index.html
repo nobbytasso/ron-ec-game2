@@ -10,6 +10,7 @@
   ・UIの寸法と色は reference/*_ui.png（元のスクショ用UI。ss_compose.py というPythonスクリプトで描いたもの）と同じ。画面は 1366×1024（4:3）
   ・操作：クリック／Enter／Space で次へ（表示途中なら全文を出す）。選択肢は ↑↓ とクリック／Enter
   ・音：BGMと効果音は sound.js が合成して鳴らす（最初のクリックでスタート）。M キーで消音の切り替え
+  ・背景は候補を配列で書ける（最初に読み込めた絵を使う）。未制作の絵があっても、手持ちの絵で最後まで遊べる
 -->
 <style>
   :root {
@@ -72,6 +73,10 @@
   #text .ch { opacity: 0; }
   #text .ch.on { animation: chIn .22s ease-out forwards; }
   #text .ch.now { opacity: 1; animation: none; }
+  /* thought: true のセリフ（主人公の心の声）は水色 */
+  #text.thought { color: var(--blue); -webkit-text-stroke-color: var(--blue); }
+  /* __文字__ で二重下線（招待状の「おまえ」など） */
+  #text .u2 { text-decoration: underline double rgb(229, 143, 180); text-decoration-thickness: 3px; text-underline-offset: 10px; }
   @keyframes chIn { to { opacity: 1; } }
 
   #next {
@@ -103,6 +108,9 @@
   #choices.show .choice:nth-child(5) { animation-delay: .24s; }
   @keyframes choiceIn { to { opacity: 1; transform: none; } }
   .choice.sel { background: rgba(184, 223, 244, .96); }
+  /* autoChoice：プレイヤーではなく劇中の誰かが選ぶ選択肢（クリックできない。選択中はピンク） */
+  #choices.auto { pointer-events: none; }
+  #choices.auto .choice.sel { background: rgba(244, 179, 206, .96); }
   .choice.sel::before {                  /* ▶ カーソル */
     content: ""; position: absolute; left: 20px; top: 18px; width: 0; height: 0;
     border-top: 15px solid transparent; border-bottom: 15px solid transparent; border-left: 24px solid var(--navy);
@@ -118,6 +126,9 @@
   #overlay.show { opacity: 1; pointer-events: auto; }
   #overlay small { font-size: 32px; color: var(--blue); -webkit-text-stroke: 0; }
   #overlay small.blink { animation: blink 1s steps(2, jump-none) infinite; }
+  #overlay .endname { white-space: pre-line; line-height: 1.5; }
+  /* タイトル画面に絵があるとき：暗くせず、案内だけ下に出す */
+  #overlay.title { background: transparent; justify-content: flex-end; padding-bottom: 64px; box-sizing: border-box; }
 
   /* ---- 消音中の表示 ---- */
   #mute {
@@ -223,10 +234,12 @@
     state = "busy";
     while (true) {
       const c = scene[pc++];
-      if (!c || c.end) { return finish(); }
+      if (!c || c.end) { return finish(c && c.end); }
       if ("hud" in c) { setHud(c.hud); }
       if ("bgm" in c) Snd.bgm(c.bgm);
       if (c.bg) { await setBg(c.bg); }
+      if (c.wait) { win.classList.add("hidden"); hideChoices(); await sleep(c.wait); }
+      if (c.autoChoice) { await autoChoice(c.autoChoice); }
       if (c.goto && !c.text) { if (!jump(c.goto)) return; continue; }
       if (c.text != null) { return say(c); }
     }
@@ -241,15 +254,29 @@
     hud.querySelector(".right").textContent = h.right || "";
   }
 
-  function setBg(src) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // bg: "path" / ["first choice", "fallback", ...] / "black" / "#rrggbb"
+  // with a list, the first picture that loads is shown (pictures not made yet are skipped); none -> keep the current one
+  async function setBg(src) {
+    const list = Array.isArray(src) ? src : [src];
+    for (const s of list) { if (await showBg(s)) return; }
+    console.warn("背景が見つかりません:", list.join(" / "));
+  }
+  function colourUrl(c) {
+    const cv = document.createElement("canvas"); cv.width = 4; cv.height = 3;
+    const g = cv.getContext("2d"); g.fillStyle = c === "black" ? "#000" : c; g.fillRect(0, 0, 4, 3);
+    return cv.toDataURL();
+  }
+  function showBg(src) {
     return new Promise((ok) => {
       const next = bgs[1 - bgFront];
       next.onload = () => {
         next.classList.add("show"); bgs[bgFront].classList.remove("show");
-        bgFront = 1 - bgFront; setTimeout(ok, 450);
+        bgFront = 1 - bgFront; setTimeout(() => ok(true), 450);
       };
-      next.onerror = () => { console.warn("背景が見つかりません:", src); ok(); };
-      next.src = src;
+      next.onerror = () => ok(false);
+      next.src = (src === "black" || /^#[0-9a-f]{3,8}$/i.test(src)) ? colourUrl(src) : src;
     });
   }
 
@@ -263,11 +290,16 @@
     else nameEl.classList.add("hidden");
 
     textEl.textContent = "";
+    textEl.classList.toggle("thought", !!c.thought);
     const spans = [];
-    for (const ch of [...String(c.text)]) {
+    let u2 = false;                        // inside __ ... __ (double underline)
+    const chars = [...String(c.text)];
+    for (let k = 0; k < chars.length; k++) {
+      const ch = chars[k];
+      if (ch === "_" && chars[k + 1] === "_") { u2 = !u2; k++; continue; }
       if (ch === "\n") { textEl.appendChild(document.createElement("br")); continue; }
       const s = document.createElement("span");
-      s.className = "ch"; s.textContent = ch === " " ? " " : ch;
+      s.className = u2 ? "ch u2" : "ch"; s.textContent = ch === " " ? " " : ch;
       textEl.appendChild(s); spans.push(s);
     }
     const speed = c.speed ?? S.textSpeed ?? 45, pause = S.punctuationPause ?? 160;
@@ -327,7 +359,27 @@
     choiceSel = k;
     [...choicesEl.children].forEach((d, k) => d.classList.toggle("sel", k === choiceSel));
   }
-  function hideChoices() { choicesEl.classList.remove("show"); }
+  function hideChoices() { choicesEl.classList.remove("show", "auto"); }
+
+  // { autoChoice: { items: ["帰る", "まだいる"], pick: 1 } } : choices someone else picks; the player only watches
+  async function autoChoice(a) {
+    const items = a.items || [], pick = Math.max(0, Math.min(items.length - 1, a.pick ?? 0));
+    const pos = Object.assign({ x: 40, y: 140 }, S.choicePos);
+    choicesEl.style.left = pos.x + "px"; choicesEl.style.top = pos.y + "px";
+    choicesEl.textContent = "";
+    items.forEach((t) => { const d = document.createElement("div"); d.className = "choice"; d.textContent = t; choicesEl.appendChild(d); });
+    curChoices = items.map((t) => ({ text: t })); choiceSel = 0;
+    [...choicesEl.children].forEach((d, k) => d.classList.toggle("sel", k === 0));
+    void choicesEl.offsetWidth;
+    choicesEl.classList.add("show", "auto");
+    await sleep(a.delay ?? 900);
+    for (let k = 1; k <= pick; k++) { select(k); await sleep(a.step ?? 450); }
+    await sleep(350);
+    Snd.se("decide");
+    await sleep(500);
+    hideChoices();
+    await sleep(250);
+  }
   function decide() {
     if (state !== "choice") return;
     Snd.se("decide");
@@ -339,13 +391,14 @@
   }
 
   // ---------------------------------------------------------------- end / restart
-  function finish() {
+  function finish(end) {                   // end: true, or the ending's name ("True End\n来週、ニラ買ってこい")
     state = "end";
     Snd.bgm(null);
     nextEl.classList.remove("show");
     overlay.className = "show";
     overlay.innerHTML = "";
-    const t = document.createElement("div"); t.textContent = "― END ―";
+    const t = document.createElement("div");
+    if (typeof end === "string") { t.className = "endname"; t.textContent = end; } else t.textContent = "― END ―";
     const s = document.createElement("small"); s.textContent = "クリックでもう一度";
     overlay.append(t, s);
   }
@@ -380,13 +433,22 @@
 
   // ---------------------------------------------------------------- start
   // wait for the first click: browsers do not allow sound before a user action
-  function showTitle() {
+  // titleBg (scenario.js): picture for the title screen. When it loads, the title text is left to the picture
+  async function showTitle() {
+    let pic = false;
+    if (S.titleBg) {
+      for (const s of [].concat(S.titleBg)) { if (await showBg(s)) { pic = true; break; } }
+    }
     state = "title";
-    overlay.className = "show";
+    overlay.className = pic ? "show title" : "show";
     overlay.innerHTML = "";
-    const t = document.createElement("div"); t.textContent = S.title || document.title;
     const s = document.createElement("small"); s.className = "blink"; s.textContent = "クリックでスタート";
-    overlay.append(t, s);
+    if (!pic) { const t = document.createElement("div"); t.textContent = S.title || document.title; overlay.append(t); }
+    else if (S.titleStart) {               // titleStart: { x, y } = centre of 「クリックでスタート」 on the title picture
+      Object.assign(s.style, { position: "absolute", left: S.titleStart.x + "px", top: S.titleStart.y + "px",
+                               transform: "translate(-50%, -50%)", whiteSpace: "nowrap" });
+    }
+    overlay.append(s);
   }
 
   loadScenario()

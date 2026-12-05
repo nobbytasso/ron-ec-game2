@@ -8,3 +8,6 @@ desktop.ini
 # Node（今後ツールを足した場合）
 node_modules/
 dist/
+
+# tools/prep_cg.py --check の確認画像
+tools/_check_*.jpg
