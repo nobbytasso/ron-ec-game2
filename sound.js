@@ -2,7 +2,7 @@
  * 音のエンジン（BGMと効果音）。index.html が読み込む
  *
  * ・内蔵の BGM と効果音は Web Audio API で合成する（音声ファイルは不要）。シナリオから音声ファイルのパスを指定して BGM にすることもできる
- * ・window.Sound として公開する：config({ master, bgm, se }) / bgm(名前かパス) / se(名前, 引数) / toggleMute() / unlock()
+ * ・window.Sound として公開する：config({ master, bgm, se }) / bgm(名前かパス) / se(名前, 引数) / toggleMute() / setMuted(true|false) / unlock()
  * ・ブラウザの自動再生制限のため、最初のクリックやキー操作までは音が出ない（その操作で自動的に unlock する）
  * ・曲データは下の SONGS。メロディは「音名:長さ」（長さは16分音符の数。1小節で合計16）、コードはコード名、ドラムは x / X / .
  */
@@ -522,11 +522,13 @@ window.Sound = (() => {
     SE[name](ctx.currentTime + 0.01, arg);
   }
 
-  function toggleMute() {
-    muted = !muted;
+  function setMuted(v) {
+    muted = !!v;
     applyVolume();
     return muted;
   }
+
+  function toggleMute() { return setMuted(!muted); }
 
   function unlock() {
     if (!unlocked) {
@@ -552,5 +554,5 @@ window.Sound = (() => {
     }
   });
 
-  return { config, bgm, se, toggleMute, unlock };
+  return { config, bgm, se, toggleMute, setMuted, unlock };
 })();
