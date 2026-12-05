@@ -9,6 +9,7 @@
   ・セリフ・選択肢・背景は外部ファイル scenario.js から読み込む（別ファイルは index.html?s=ファイル名.js）
   ・UIの寸法と色は reference/*_ui.png（元のスクショ用UI。ss_compose.py というPythonスクリプトで描いたもの）と同じ。画面は 1366×1024（4:3）
   ・操作：クリック／Enter／Space で次へ（表示途中なら全文を出す）。選択肢は ↑↓ とクリック／Enter
+  ・音：BGMと効果音は sound.js が合成して鳴らす（最初のクリックでスタート）。M キーで消音の切り替え
 -->
 <style>
   :root {
@@ -116,6 +117,14 @@
   }
   #overlay.show { opacity: 1; pointer-events: auto; }
   #overlay small { font-size: 32px; color: var(--blue); -webkit-text-stroke: 0; }
+  #overlay small.blink { animation: blink 1s steps(2, jump-none) infinite; }
+
+  /* ---- 消音中の表示 ---- */
+  #mute {
+    position: absolute; right: 16px; top: 62px; display: none; pointer-events: none;
+    font-size: 28px; color: var(--blue); text-shadow: 3px 3px 0 rgba(10, 18, 34, .9);
+  }
+  #mute.show { display: block; }
   #overlay.error { font-size: 30px; line-height: 1.6; padding: 0 80px; background: rgba(13, 21, 32, .9);
                    -webkit-text-stroke: 0; white-space: pre-wrap; }
 </style>
@@ -133,11 +142,14 @@
     <div id="next"></div>
   </div>
   <div id="overlay" class="show"><small>Now Loading…</small></div>
+  <div id="mute">♪ OFF</div>
 </div>
 
+<script src="sound.js"></script>
 <script>
 (() => {
   "use strict";
+  const Snd = window.Sound || { config() {}, bgm() {}, se() {}, toggleMute() { return false; }, unlock() {} };
   const W = 1366, H = 1024;
   const $ = (id) => document.getElementById(id);
   const stage = $("stage"), win = $("window"), nameEl = $("nameplate"), textEl = $("text"),
@@ -145,7 +157,7 @@
   const bgs = [...document.querySelectorAll(".bg")];
   let S;                                   // the scenario object
   let scene, pc;                           // current label's command list and position
-  let state = "loading";                   // loading | busy | typing | wait | choice | end
+  let state = "loading";                   // loading | title | busy | typing | wait | choice | end
   let typing = null;                       // { spans, i, timer }
   let choiceSel = 0, curChoices = [];
   let bgFront = 0;
@@ -213,6 +225,7 @@
       const c = scene[pc++];
       if (!c || c.end) { return finish(); }
       if ("hud" in c) { setHud(c.hud); }
+      if ("bgm" in c) Snd.bgm(c.bgm);
       if (c.bg) { await setBg(c.bg); }
       if (c.goto && !c.text) { if (!jump(c.goto)) return; continue; }
       if (c.text != null) { return say(c); }
@@ -258,13 +271,17 @@
       textEl.appendChild(s); spans.push(s);
     }
     const speed = c.speed ?? S.textSpeed ?? 45, pause = S.punctuationPause ?? 160;
+    const textSe = S.sound?.text !== false, every = S.sound?.textEvery ?? 2;
     typing = { spans, i: 0, timer: 0, c };
     state = "typing";
     const tick = () => {
       if (!typing) return;
       if (typing.i >= spans.length) return doneTyping();
-      const s = spans[typing.i++];
+      const n = typing.i, s = spans[typing.i++];
       s.classList.add("on");
+      if (textSe && n % every === 0 && !/\s/.test(s.textContent) && !PUNCT.includes(s.textContent)) {
+        Snd.se("text", c.name ? 1175 : 784);
+      }
       typing.timer = setTimeout(tick, speed + (PUNCT.includes(s.textContent) ? pause : 0));
     };
     tick();
@@ -305,21 +322,26 @@
     state = "choice";
   }
   function select(i) {
-    choiceSel = (i + curChoices.length) % curChoices.length;
+    const k = (i + curChoices.length) % curChoices.length;
+    if (k !== choiceSel) Snd.se("cursor");
+    choiceSel = k;
     [...choicesEl.children].forEach((d, k) => d.classList.toggle("sel", k === choiceSel));
   }
   function hideChoices() { choicesEl.classList.remove("show"); }
   function decide() {
     if (state !== "choice") return;
+    Snd.se("decide");
     const it = curChoices[choiceSel];
     hideChoices();
     if (it.goto && !jump(it.goto)) return;
+    state = "busy";
     setTimeout(run, 200);
   }
 
   // ---------------------------------------------------------------- end / restart
   function finish() {
     state = "end";
+    Snd.bgm(null);
     nextEl.classList.remove("show");
     overlay.className = "show";
     overlay.innerHTML = "";
@@ -336,12 +358,17 @@
 
   // ---------------------------------------------------------------- input
   function advance() {
-    if (state === "typing") skipTyping();
-    else if (state === "wait") run();
-    else if (state === "end") restart();
+    if (state === "title") { Snd.se("decide"); state = "busy"; restart(); }
+    else if (state === "typing") { Snd.se("next"); skipTyping(); }
+    else if (state === "wait") { Snd.se("next"); run(); }
+    else if (state === "end") { Snd.se("decide"); state = "busy"; restart(); }
   }
   stage.addEventListener("click", advance);
   addEventListener("keydown", (e) => {
+    if ((e.key === "m" || e.key === "M") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      $("mute").classList.toggle("show", Snd.toggleMute());
+      return;
+    }
     if (state === "choice") {
       if (e.key === "ArrowUp") { select(choiceSel - 1); e.preventDefault(); }
       else if (e.key === "ArrowDown") { select(choiceSel + 1); e.preventDefault(); }
@@ -352,17 +379,25 @@
   });
 
   // ---------------------------------------------------------------- start
+  // wait for the first click: browsers do not allow sound before a user action
+  function showTitle() {
+    state = "title";
+    overlay.className = "show";
+    overlay.innerHTML = "";
+    const t = document.createElement("div"); t.textContent = S.title || document.title;
+    const s = document.createElement("small"); s.className = "blink"; s.textContent = "クリックでスタート";
+    overlay.append(t, s);
+  }
+
   loadScenario()
     .then((sc) => {
       S = sc;
       if (!S.scenes) throw new Error("シナリオに scenes がありません。");
       if (S.title) document.title = S.title;
+      Snd.config(S.sound || {});
       return loadFont(S.font);
     })
-    .then(() => {
-      overlay.className = "";
-      if (jump(S.start || Object.keys(S.scenes)[0])) run();
-    })
+    .then(showTitle)
     .catch((e) => fail(e.message));
 })();
 </script>

@@ -11,6 +11,9 @@
  *   { name: "ロン", text: "…", choices: [        セリフを表示しきったあとに選択肢を出す
  *       { text: "選択肢の文", goto: "ラベル" }, ... ] }
  *   { hud: { left: "東一局", right: "BIRTHDAY MATCH" } }  上のHUDバー（07の麻雀画面用）。hud: null で消す
+ *   { bgm: "lounge" }                            BGMを流す。内蔵曲は "lounge"（会話用のラウンジ）と "match"（対局用のフュージョン）。
+ *                                                音声ファイルのパス（例 "assets/bgm/song.mp3"）も指定できる。bgm: null で止める。
+ *                                                同じ曲を続けて指定しても頭出しはしない
  *   { goto: "ラベル" }                            別のラベルへ移る
  *   { end: true }                                 おしまい（クリックで最初から）
  *   セリフには speed（1文字のミリ秒）を個別に付けられます：{ text: "……", speed: 120 }
@@ -32,11 +35,14 @@ window.SCENARIO = {
   // 選択肢を置く位置（画面は 1366×1024。左上からの px）
   choicePos: { x: 40, y: 140 },
 
+  // 音：音量は 0〜1。text は文字が出るときの音（false で消す）、textEvery は何文字に1回鳴らすか
+  sound: { bgm: 0.55, se: 0.7, text: true, textEvery: 2 },
+
   start: "opening",
 
   scenes: {
     opening: [
-      { bg: "assets/bg/06_ss1_scene.png" },
+      { bg: "assets/bg/06_ss1_scene.png", bgm: "lounge" },
       { name: "ロン", text: "あっ、来てくれたんだ！　待ってたよ。" },
       { name: "ロン", text: "今日はね、12月5日。……なんの日か、わかってるよね？" },
       { name: "ロン", text: "えっ、今日はちゃんと私のこと祝ってくれるんだよね？",
@@ -54,7 +60,7 @@ window.SCENARIO = {
     ],
 
     mahjong: [
-      { bg: "assets/bg/07_ss2_scene.png", hud: { left: "東一局", right: "BIRTHDAY MATCH" } },
+      { bg: "assets/bg/07_ss2_scene.png", hud: { left: "東一局", right: "BIRTHDAY MATCH" }, bgm: "match" },
       { text: "――卓に着いて、数巡後。" },
       { name: "ロン", text: "ロン！　大三元、役満だよっ！" },
       { name: "ロン", text: "誕生日のわたしに勝とうなんて、\n百年早いんだから。" },
@@ -62,7 +68,7 @@ window.SCENARIO = {
     ],
 
     present: [
-      { bg: "assets/bg/08_ss3_scene.png", hud: null },
+      { bg: "assets/bg/08_ss3_scene.png", hud: null, bgm: "lounge" },
       { name: "ロン", text: "わぁ……ケーキまで用意してくれたの？" },
       { name: "ロン", text: "今日は会いに来てくれてありがと。\n来年もちゃんと祝ってね？", speed: 70 },
       { end: true }
