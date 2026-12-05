@@ -2,8 +2,20 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ロンちゃん♡エンカウント ふたたび</title>
+<meta name="description" content="イラストボード「ロンちゃん♡エンカウント ふたたび」のゲーム画面を遊べる、恋愛アドベンチャー風のデモ（全4エンド）">
+<!-- PWA：ホーム画面に追加すると全画面のアプリとして起動し、オフラインでも遊べる（manifest.webmanifest・sw.js） -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1520">
+<link rel="icon" href="assets/pwa/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ロンちゃん♡">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!--
   仮想ゲーム画面（assets/bg のシーン画像＋裏面スクショと同じUI）
   ・セリフ・選択肢・背景は外部ファイル scenario.js から読み込む（別ファイルは index.html?s=ファイル名.js）
@@ -20,10 +32,22 @@
     --ui-font: sans-serif;               /* scenario.js の font で上書き */
   }
   html, body { margin: 0; height: 100%; background: #0d1520; overflow: hidden; }
+  /* スマホ：連打でズームしない・引っぱって再読み込みしない・タップの色や長押しメニューを出さない */
+  html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  /* fixed：スマホで、拡大縮小前の 1366px が画面幅を押し広げない（押し広げると縮小表示になり、位置もずれる） */
   #stage {
-    position: absolute; width: 1366px; height: 1024px; transform-origin: 0 0;
-    overflow: hidden; background: #000; cursor: pointer; user-select: none;
+    position: fixed; width: 1366px; height: 1024px; transform-origin: 0 0;
+    overflow: hidden; background: #000; cursor: pointer; user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
     font-family: var(--ui-font); color: var(--navy);
+  }
+  #stage img { -webkit-user-drag: none; }
+  /* 画面のうち、ノッチ・ステータスバーに隠れない範囲（ホーム画面から起動した iPhone／iPad 用）。fit() が測る */
+  /* 下（ホームバー）は避けない：横向きのスマホで画面が小さくなるのを防ぐ */
+  #safe {
+    position: fixed; pointer-events: none; visibility: hidden;
+    top: env(safe-area-inset-top, 0px); right: env(safe-area-inset-right, 0px);
+    left: env(safe-area-inset-left, 0px); bottom: 0;
   }
 
   /* ---- 背景（2枚を重ねてクロスフェード） ---- */
@@ -155,6 +179,7 @@
   <div id="overlay" class="show"><small>Now Loading…</small></div>
   <div id="mute">♪ OFF</div>
 </div>
+<div id="safe" aria-hidden="true"></div>
 
 <script src="sound.js"></script>
 <script>
@@ -174,13 +199,18 @@
   let bgFront = 0;
 
   // ---------------------------------------------------------------- fit the 1366x1024 stage to the window
+  // (inside #safe: the window minus the notch and the status bar when started from the home screen)
+  const safe = $("safe");
   function fit() {
-    const k = Math.min(innerWidth / W, innerHeight / H);
+    const r = safe.getBoundingClientRect();
+    const ok = r.width > 0 && r.height > 0;
+    const x0 = ok ? r.left : 0, y0 = ok ? r.top : 0, w = ok ? r.width : innerWidth, h = ok ? r.height : innerHeight;
+    const k = Math.min(w / W, h / H);
     stage.style.transform = `scale(${k})`;
-    stage.style.left = (innerWidth - W * k) / 2 + "px";
-    stage.style.top = (innerHeight - H * k) / 2 + "px";
+    stage.style.left = x0 + (w - W * k) / 2 + "px";
+    stage.style.top = y0 + (h - H * k) / 2 + "px";
   }
-  addEventListener("resize", fit); fit();
+  addEventListener("resize", fit); addEventListener("orientationchange", () => setTimeout(fit, 300)); fit();
 
   // ---------------------------------------------------------------- load the external scenario file
   function fail(msg) {
@@ -207,21 +237,26 @@
   }
 
   // ---------------------------------------------------------------- web font from the CDN
+  let fontFamily = "", fontCss = "";       // the UI font (for prefetch)
   function loadFont(font) {
     const f = Object.assign({ family: "DotGothic16",
                               css: "https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" }, font || {});
+    let cssLoaded = Promise.resolve();
     if (f.css) {
       const link = document.createElement("link");
       link.rel = "stylesheet"; link.href = f.css;
+      cssLoaded = new Promise((r) => { link.onload = link.onerror = r; });
       document.head.appendChild(link);
     }
+    fontFamily = f.family; fontCss = f.css ? new URL(f.css, location.href).href : "";
     document.documentElement.style.setProperty("--ui-font",
       `"${f.family}", "Kosugi Maru", "Yu Gothic", "Hiragino Maru Gothic ProN", sans-serif`);
     // wait for the glyphs so the first line does not jump when the font arrives (max 4 s, then go on)
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     return Promise.race([
-      new Promise((r) => (f.css ? setTimeout(r, 50) : r()))
-        .then(() => document.fonts.load(`48px "${f.family}"`, "あア漢ロン、。")), wait(4000)]);
+      cssLoaded.then(() => document.fonts.load(`48px "${f.family}"`, "あア漢ロン、。"))
+               .catch(() => {}),             // font files unreachable (offline, not saved yet): go on with the fallback font
+      wait(4000)]);
   }
 
   // ---------------------------------------------------------------- commands
@@ -451,6 +486,34 @@
     overlay.append(s);
   }
 
+  // ---------------------------------------------------------------- offline (PWA): fetch everything the story needs, in the background
+  // 1) every character of the scenario in the UI font, so the browser downloads all the glyphs now
+  // 2) every picture and the font files for those characters: the Service Worker (sw.js) keeps them, so the whole story plays offline
+  function prefetch() {
+    const text = new Set("クリックでスタートもう一度― END ―♪ OFFNow Loading…"), pics = new Set();
+    const addText = (t) => { for (const ch of String(t ?? "")) text.add(ch); };
+    const addPic = (p) => [].concat(p || []).forEach((s) => {
+      if (typeof s === "string" && s !== "black" && !s.startsWith("#")) pics.add(new URL(s, location.href).href);
+    });
+    addText(S.title); addPic(S.titleBg);
+    Object.values(S.scenes).forEach((list) => (list || []).forEach((c) => {
+      if (!c) return;
+      addText(c.name); addText(c.text); addPic(c.bg);
+      (c.choices || []).forEach((it) => addText(it.text));
+      (c.autoChoice?.items || []).forEach(addText);
+      if (typeof c.end === "string") addText(c.end);
+      if (c.hud) { addText(c.hud.left); addText(c.hud.right); }
+    }));
+    if (fontFamily && document.fonts) {
+      document.fonts.load(`48px "${fontFamily}"`, [...text].join("")).catch(() => {});
+    }
+    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.active && reg.active.postMessage({ type: "warm", urls: [...pics], font: fontCss, text: [...text].join("") }))
+        .catch(() => {});
+    }
+  }
+
   loadScenario()
     .then((sc) => {
       S = sc;
@@ -460,8 +523,16 @@
       return loadFont(S.font);
     })
     .then(showTitle)
+    .then(() => setTimeout(() => { try { prefetch(); } catch (e) { console.warn(e); } }, 1200))
     .catch((e) => fail(e.message));
 })();
+
+// ---------------------------------------------------------------- PWA: Service Worker (offline play). Not available when opened by double-click (file://)
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Service Worker を登録できません:", e));
+  });
+}
 </script>
 </body>
 </html>

@@ -534,7 +534,8 @@ window.Sound = (() => {
       build();
       if (want) switchTo(want);
     }
-    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    // "suspended" (backgrounded) or "interrupted" (iPhone/iPad: a call, another app, back from the home screen)
+    if (ctx && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {});
   }
 
   ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach((type) => {
