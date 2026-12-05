@@ -5,6 +5,11 @@
  * ・window.Sound として公開する：config({ master, bgm, se }) / bgm(名前かパス) / se(名前, 引数) / toggleMute() / setMuted(true|false) / unlock()
  * ・ブラウザの自動再生制限のため、最初のクリックやキー操作までは音が出ない（その操作で自動的に unlock する）
  * ・曲データは下の SONGS。メロディは「音名:長さ」（長さは16分音符の数。1小節で合計16）、コードはコード名、ドラムは x / X / .
+ * ・曲ごとに使える項目（なくてもよい）：
+ *     compInst  伴奏の楽器 "epiano"（エレピ・既定）/ "pad"（ストリングス）
+ *     loopFrom  この小節より前はイントロとして1回だけ鳴らし、そのあとはこの小節からくり返す
+ *     arp       アルペジオ { oct: 足す半音, pattern: "012…" }。数字はコードの何番目の音か、"." は休み（16分音符ごと）
+ *     introDrums イントロ中のドラム / fills { 小節: ドラム } その小節だけのドラム（フィル）/ crash [小節…] 頭でシンバル
  */
 window.Sound = (() => {
   "use strict";
@@ -118,6 +123,70 @@ window.Sound = (() => {
         hat:   "XxxxXxxxXxxxXxxxXxxxXxxxXxxxXx..",
         open:  "..............................X."
       }
+    },
+
+    // mahjong board (07_ss2): fast JRPG-style battle theme in D minor (original). 2-bar intro, then A-B-C 20 bars loop
+    // brass lead, 3-against-4 square arpeggio, string pad, galloping bass, crash at each section
+    battle: {
+      bpm: 168,
+      lead: "brass",
+      bassTone: 1800,
+      compInst: "pad",
+      compLen: 16,
+      loopFrom: 2,
+      chords: [
+        "Bb", "A7",                                                    // intro (once)
+        "Dm", "Bb", "Gm", "A7", "Dm", "F", "Gm", "A7",                 // A (heroic minor)
+        "Bb", "C", "Am", "Dm", "Gm", "C", "F", "A7",                   // B (long tones, lifts to F major)
+        "Bb", "C", "Gm", "A7"                                          // C (3-3-2 hits, run back to A)
+      ],
+      melody: [
+        // intro
+        "bb4:3 bb4:3 bb4:2 d5:3 d5:3 f5:2",
+        "e5:3 e5:3 e5:2 g5:2 a5:2 c#6:2 e6:2",
+        // A
+        "d5:4 a5:6 g5:2 f5:2 e5:2",
+        "f5:4 d5:4 bb4:4 c5:2 d5:2",
+        "g5:4 bb5:6 a5:2 g5:2 f5:2",
+        "e5:6 c#5:2 a4:4 r:2 a4:1 c#5:1",
+        "d5:4 a5:6 g5:2 f5:2 a5:2",
+        "c6:4 a5:4 f5:4 a5:2 c6:2",
+        "d6:6 c6:2 bb5:4 a5:2 g5:2",
+        "a5:8 e5:4 c#5:2 e5:2",
+        // B
+        "f5:6 d5:2 bb5:8",
+        "g5:6 e5:2 c6:8",
+        "c6:4 b5:2 a5:2 e5:4 c5:2 e5:2",
+        "f5:6 e5:2 d5:4 a4:4",
+        "bb5:6 a5:2 g5:4 d5:4",
+        "e5:4 g5:4 c6:4 bb5:2 a5:2",
+        "a5:6 g5:2 f5:4 c5:2 f5:2",
+        "e5:4 g5:4 a5:4 c#6:4",
+        // C
+        "d6:3 d6:3 d6:2 c6:3 bb5:3 a5:2",
+        "e6:3 e6:3 e6:2 d6:3 c6:3 bb5:2",
+        "bb5:3 a5:3 g5:2 a5:3 bb5:3 c6:2",
+        "a5:2 g5:2 f5:2 e5:2 c#5:2 e5:2 a4:2 c#5:2"
+      ],
+      comp: [[0]],
+      arp: { oct: 12, pattern: "0120120120120120" },
+      bass: [[0, 0, 1], [1, 0, 1], [2, 12, 2], [4, 0, 1], [5, 0, 1], [6, 12, 2],
+             [8, 0, 1], [9, 0, 1], [10, 12, 2], [12, 0, 1], [13, 0, 1], [14, 7, 2]],
+      introDrums: {
+        kick:  "X..X..X.X..X..X.X...............",
+        snare: "....................x.x.xxxXXXXX"
+      },
+      drums: {
+        kick:  "X.....x.X.......X.....x.X.....x.",
+        snare: "....X.......X.......X.......X...",
+        hat:   "x.X.x.X.x.X.x.X.x.X.x.X.x.X.x.X."
+      },
+      fills: {
+        9:  { kick: "X.....x.X.......", snare: "....X.......xxXX", hat: "x.X.x.X.x.X....." },
+        17: { kick: "X.....x.X.......", snare: "....X.......xxXX", hat: "x.X.x.X.x.X....." },
+        21: { kick: "X.....x.X...X...", snare: "....X...xxxxXXXX", hat: "x.X.x.X........." }
+      },
+      crash: [0, 2, 10, 18]
     }
   };
 
@@ -332,7 +401,59 @@ window.Sound = (() => {
     route(tr, g, 0.6);
   }
 
-  const LEADS = { vibes, sax };
+  // brass section: three detuned saws, the filter opens at each note, vibrato on long notes
+  function brass(tr, t, midi, dur) {
+    const f = hz(midi), gate = Math.max(dur * 0.9, 0.06), end = t + gate + 0.08;
+    const lp = filter("lowpass", 500, 1.5);
+    lp.frequency.setValueAtTime(500, t);
+    lp.frequency.exponentialRampToValueAtTime(3400, t + 0.05);
+    lp.frequency.exponentialRampToValueAtTime(1900, t + 0.3);
+    const lfo = osc("sine", 6, t, end + 0.01), depth = gain(0);
+    depth.gain.setValueAtTime(0, t);
+    depth.gain.setValueAtTime(0, t + 0.25);
+    depth.gain.linearRampToValueAtTime(f * 0.007, t + 0.5);
+    lfo.connect(depth);
+    [-9, 0, 9].forEach((cents) => {
+      const o = osc("sawtooth", f, t, end + 0.01);
+      o.detune.value = cents;
+      depth.connect(o.frequency); o.connect(lp);
+    });
+    const g = gain(0);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.085, t + 0.02);
+    g.gain.linearRampToValueAtTime(0.06, t + gate);
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    lp.connect(g);
+    route(tr, g, 0.5);
+  }
+
+  const LEADS = { vibes, sax, brass };
+
+  // string pad: two detuned saws through a soft filter, slow attack
+  function pad(tr, t, midi, dur) {
+    const f = hz(midi), end = t + dur + 0.25;
+    const lp = filter("lowpass", 1400, 0.7), g = gain(0);
+    [-12, 12].forEach((cents) => {
+      const o = osc("sawtooth", f, t, end + 0.01);
+      o.detune.value = cents; o.connect(lp);
+    });
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.02, t + 0.12);
+    g.gain.setValueAtTime(0.02, t + dur);
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    lp.connect(g);
+    route(tr, g, 0.7);
+  }
+
+  const COMPS = { epiano, pad };
+
+  // arpeggio: short square plucks
+  function arp(tr, t, midi) {
+    const end = t + 0.16, lp = filter("lowpass", 3200, 1), g = gain(0);
+    pluck(g.gain, t, 0.045, 0.003, end);
+    osc("square", hz(midi), t, end + 0.01).connect(lp); lp.connect(g);
+    route(tr, g, 0.35);
+  }
 
   // noise burst through a filter into dest
   function noiseHit(dest, t, type, freq, q, level, len) {
@@ -368,24 +489,44 @@ window.Sound = (() => {
       route(tr, mix, 0.5);
     },
     hat(tr, t, v) { noiseHit(tr.out, t, "highpass", 8000, null, 0.07 * v, 0.035); },
-    open(tr, t, v) { noiseHit(tr.out, t, "highpass", 8000, null, 0.07 * v, 0.22); }
+    open(tr, t, v) { noiseHit(tr.out, t, "highpass", 8000, null, 0.07 * v, 0.22); },
+    crash(tr, t, v) {
+      const src = ctx.createBufferSource();          // looped noise: longer than the 1 s buffer
+      src.buffer = noiseBuf; src.loop = true; src.start(t); src.stop(t + 1.5);
+      const hp = filter("highpass", 4500), g = gain(0);
+      decay(g.gain, t, 0.11 * v, 1.4);
+      src.connect(hp); hp.connect(g);
+      route(tr, g, 0.4);
+    }
   };
 
   // ---------------------------------------------------------------- sequencer
   function playStep(tr) {
     const P = tr.P, song = P.song, dt = P.dt, t = tr.time;
-    const bar = Math.floor(tr.step / 16) % P.chords.length, s = tr.step % 16;
+    // position in the song: bars before loopFrom are an intro played once, then the rest loops
+    const total = P.chords.length * 16, loopAt = (song.loopFrom || 0) * 16;
+    const pos = tr.step < total ? tr.step : loopAt + (tr.step - loopAt) % (total - loopAt);
+    const bar = Math.floor(pos / 16), s = pos % 16, intro = pos < loopAt;
     const chord = P.chords[bar];
 
-    for (const name of Object.keys(song.drums)) {
-      const pat = song.drums[name], ch = pat[tr.step % pat.length];
+    const fill = song.fills && song.fills[bar];
+    const kit = fill || (intro && song.introDrums) || song.drums;
+    const ds = fill ? s : intro ? pos : pos - loopAt;
+    for (const name of Object.keys(kit)) {
+      const pat = kit[name], ch = pat[ds % pat.length];
       if (DRUMS[name] && (ch === "x" || ch === "X")) DRUMS[name](tr, t, ch === "X" ? 1.0 : 0.7);
     }
+    if (s === 0 && song.crash && song.crash.includes(bar)) DRUMS.crash(tr, t, 1);
     for (const [st, iv, len] of song.bass) {
       if (st === s) bass(tr, t, 36 + chord.root + iv, len * dt);
     }
     if (song.comp[bar % song.comp.length].includes(s)) {
-      chord.voicing.forEach((m) => epiano(tr, t, m, song.compLen * dt));
+      const inst = COMPS[song.compInst] || epiano;
+      chord.voicing.forEach((m) => inst(tr, t, m, song.compLen * dt));
+    }
+    if (song.arp) {
+      const ch = song.arp.pattern[s % song.arp.pattern.length];
+      if (/\d/.test(ch)) arp(tr, t, chord.voicing[+ch % chord.voicing.length] + (song.arp.oct || 0));
     }
     const note = P.bars[bar % P.bars.length][s];
     if (note) LEADS[song.lead](tr, t, note.midi, note.len * dt);

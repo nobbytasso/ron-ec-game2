@@ -19,7 +19,8 @@
  *   { autoChoice: { items: ["帰る", "まだいる"], pick: 1 } }
  *                                                劇中の誰かが選ぶ選択肢。プレイヤーは操作できず、カーソルが勝手に動いて決まる（ピンク）
  *   { hud: { left: "東一局", right: "BIRTHDAY MATCH" } }  上のHUDバー（07の麻雀画面用）。hud: null で消す
- *   { bgm: "lounge" }                            BGMを流す。内蔵曲は "lounge"（会話用のラウンジ）と "match"（対局用のフュージョン）。
+ *   { bgm: "lounge" }                            BGMを流す。内蔵曲は "lounge"（会話用のラウンジ）、"match"（対局用のフュージョン）、
+ *                                                "battle"（07の麻雀画面用。RPGの戦闘曲風）。
  *                                                音声ファイルのパス（例 "assets/bgm/song.mp3"）も指定できる。bgm: null で止める。
  *                                                同じ曲を続けて指定しても頭出しはしない
  *   { goto: "ラベル" }                            別のラベルへ移る
@@ -114,7 +115,7 @@ window.SCENARIO = {
       { text: "卓で牌を混ぜる音。ロンはエプロンを外す前に、親指で空いた席を指した。" },
       { name: "ロン", text: "餃子が焼けるまで一局。あたしが勝ったら、おまえにひとつ頼みがある。" },
       { text: "素人はここで連絡先を賭ける。おれは大人なので、黙って交換用の画面を開いた。", thought: true },
-      { bg: BG.match, hud: { left: "東一局", right: "BIRTHDAY MATCH" } },
+      { bg: BG.match, hud: { left: "東一局", right: "BIRTHDAY MATCH" }, bgm: "battle" },   // 対局画面のあいだは戦闘曲
       { text: "向かいの客が『中』を切る。ロンが手を倒した。白、發、中。間違いなく大三元だ。" },
       { name: "ロン", text: "ロン！　大三元っ！　……おまえ、何のコード出してんの。役満はスマホ決済できねえぞ。" },
       { bg: BG.shop, hud: null, bgm: "lounge" },
