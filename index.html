@@ -21,7 +21,7 @@
   ・セリフ・選択肢・背景は外部ファイル scenario.js から読み込む（別ファイルは index.html?s=ファイル名.js）
   ・UIの寸法と色は reference/*_ui.png（元のスクショ用UI。ss_compose.py というPythonスクリプトで描いたもの）と同じ。画面は 1366×1024（4:3）
   ・操作：クリック／Enter／Space で次へ（表示途中なら全文を出す）。選択肢は ↑↓ とクリック／Enter
-  ・音：BGMと効果音は sound.js が合成して鳴らす（最初のクリックでスタート）。M キーで消音の切り替え
+  ・音：BGMと効果音は sound.js が合成して鳴らす（最初のクリックでスタート）。右上のボタンか M キーで消音の切り替え（次に開いたときも続く）
   ・背景は候補を配列で書ける（最初に読み込めた絵を使う）。未制作の絵があっても、手持ちの絵で最後まで遊べる
 -->
 <style>
@@ -154,12 +154,28 @@
   /* タイトル画面に絵があるとき：暗くせず、案内だけ下に出す */
   #overlay.title { background: transparent; justify-content: flex-end; padding-bottom: 64px; box-sizing: border-box; }
 
-  /* ---- 消音中の表示 ---- */
+  /* ---- 消音ボタン（右上。HUDバーの下）：見た目は 68px、押せる範囲は 112px（スマホで小さくなっても指で押せる） ---- */
   #mute {
-    position: absolute; right: 16px; top: 62px; display: none; pointer-events: none;
-    font-size: 28px; color: var(--blue); text-shadow: 3px 3px 0 rgba(10, 18, 34, .9);
+    position: absolute; right: 2px; top: 52px; width: 112px; height: 112px; padding: 0; margin: 0;
+    border: 0; background: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent;
+    display: flex; align-items: center; justify-content: center;
   }
-  #mute.show { display: block; }
+  #mute .plate {
+    width: 68px; height: 68px; box-sizing: border-box; border-radius: 14px;
+    border: 4px solid var(--blue); background: rgba(38, 59, 89, .80);
+    box-shadow: 3px 3px 0 rgba(10, 18, 34, .6), inset 0 0 0 2px rgba(255, 255, 255, .25);
+    display: flex; align-items: center; justify-content: center;
+    transition: background .15s ease, transform .08s ease;
+  }
+  #mute:hover .plate { background: rgba(58, 86, 124, .92); }
+  #mute:active .plate { transform: scale(.92); }
+  #mute svg { width: 42px; height: 42px; overflow: visible; }
+  #mute .spk { fill: var(--blue); }
+  #mute .on, #mute .off { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linecap: round; }
+  #mute .off { display: none; stroke: rgb(244, 179, 206); }       /* 消音中：音の波の代わりにピンクの × */
+  #mute.muted .on { display: none; }
+  #mute.muted .off { display: inline; }
+  #mute.muted .spk { fill: rgba(184, 223, 244, .55); }
   #overlay.error { font-size: 30px; line-height: 1.6; padding: 0 80px; background: rgba(13, 21, 32, .9);
                    -webkit-text-stroke: 0; white-space: pre-wrap; }
 </style>
@@ -177,7 +193,13 @@
     <div id="next"></div>
   </div>
   <div id="overlay" class="show"><small>Now Loading…</small></div>
-  <div id="mute">♪ OFF</div>
+  <button id="mute" type="button" tabindex="-1" aria-label="音を消す" aria-pressed="false" title="消音（M）">
+    <span class="plate"><svg viewBox="0 0 24 24" aria-hidden="true">
+      <path class="spk" d="M3 9.2h3.6L11.4 5v14l-4.8-4.2H3z"/>
+      <path class="on" d="M14.6 9.2a4 4 0 0 1 0 5.6M17.4 6.6a7.6 7.6 0 0 1 0 10.8"/>
+      <path class="off" d="M15 9.4l5.2 5.2M20.2 9.4L15 14.6"/>
+    </svg></span>
+  </button>
 </div>
 <div id="safe" aria-hidden="true"></div>
 
@@ -185,7 +207,7 @@
 <script>
 (() => {
   "use strict";
-  const Snd = window.Sound || { config() {}, bgm() {}, se() {}, toggleMute() { return false; }, unlock() {} };
+  const Snd = window.Sound || { config() {}, bgm() {}, se() {}, toggleMute() { return false; }, setMuted() { return false; }, unlock() {} };
   const W = 1366, H = 1024;
   const $ = (id) => document.getElementById(id);
   const stage = $("stage"), win = $("window"), nameEl = $("nameplate"), textEl = $("text"),
@@ -452,9 +474,27 @@
     else if (state === "end") { Snd.se("decide"); state = "busy"; restart(); }
   }
   stage.addEventListener("click", advance);
+
+  // ---------------------------------------------------------------- mute (the button at the top right, or M). Kept for the next visit
+  const MUTE_KEY = "ron-ec-muted", muteBtn = $("mute");
+  function setMute(on) {
+    const m = Snd.setMuted(on);
+    muteBtn.classList.toggle("muted", m);
+    muteBtn.setAttribute("aria-pressed", String(m));
+    muteBtn.setAttribute("aria-label", m ? "音を出す" : "音を消す");
+    try { localStorage.setItem(MUTE_KEY, m ? "1" : "0"); } catch (e) { /* storage not available: this visit only */ }
+    return m;
+  }
+  function toggleMute() {
+    if (!setMute(!muteBtn.classList.contains("muted"))) setTimeout(() => Snd.se("cursor"), 60);   // a little sound: it is back on
+  }
+  muteBtn.addEventListener("mousedown", (e) => e.preventDefault());   // keep the focus off the button (Enter/Space are for the story)
+  muteBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMute(); });
+  try { if (localStorage.getItem(MUTE_KEY) === "1") setMute(true); } catch (e) { /* ignore */ }
+
   addEventListener("keydown", (e) => {
     if ((e.key === "m" || e.key === "M") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      $("mute").classList.toggle("show", Snd.toggleMute());
+      toggleMute();
       return;
     }
     if (state === "choice") {
@@ -490,7 +530,7 @@
   // 1) every character of the scenario in the UI font, so the browser downloads all the glyphs now
   // 2) every picture and the font files for those characters: the Service Worker (sw.js) keeps them, so the whole story plays offline
   function prefetch() {
-    const text = new Set("クリックでスタートもう一度― END ―♪ OFFNow Loading…"), pics = new Set();
+    const text = new Set("クリックでスタートもう一度― END ―Now Loading…"), pics = new Set();
     const addText = (t) => { for (const ch of String(t ?? "")) text.add(ch); };
     const addPic = (p) => [].concat(p || []).forEach((s) => {
       if (typeof s === "string" && s !== "black" && !s.startsWith("#")) pics.add(new URL(s, location.href).href);
